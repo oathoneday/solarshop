@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
+  <title>ลงทะเบียนเข้าบริการ</title>
+  <style>
+    * { box-sizing: border-box; font-family: sans-serif; }
+    body { max-width: 480px; margin: 0 auto; padding: 24px 16px; }
+    h2 { text-align: center; }
+    label { display: block; margin-top: 16px; font-weight: bold; font-size: 14px; }
+    input, select {
+      width: 100%; padding: 10px; margin-top: 6px;
+      border: 1px solid #ccc; border-radius: 8px; font-size: 16px;
+    }
+    button {
+      width: 100%; margin-top: 24px; padding: 14px;
+      background: #27ACB2; color: white;
+      border: none; border-radius: 8px;
+      font-size: 16px; font-weight: bold; cursor: pointer;
+    }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+    #error-msg { color: red; font-size: 13px; margin-top: 8px; }
+    #loading { text-align: center; padding: 40px; }
+  </style>
+</head>
+<body>
+
+  <!-- แสดงตอนกำลังโหลด LIFF -->
+  <div id="loading">⏳ กำลังโหลด...</div>
+
+  <!-- ฟอร์มหลัก (ซ่อนก่อนจนกว่า LIFF จะพร้อม) -->
+  <div id="form-container" style="display:none;">
+    <h2>📋 ลงทะเบียนเข้าบริการ</h2>
+
+    <label>ชื่อ-นามสกุล *</label>
+    <input type="text" id="name" placeholder="กรอกชื่อ-นามสกุล" />
+
+    <label>เบอร์โทร *</label>
+    <input type="tel" id="phone" placeholder="08x-xxx-xxxx" maxlength="10" />
+
+    <label>บริการที่ต้องการ *</label>
+    <select id="service">
+      <option value="">-- กรุณาเลือกบริการ --</option>
+      <option value="บริการ A">บริการ A</option>
+      <option value="บริการ B">บริการ B</option>
+      <option value="บริการ C">บริการ C</option>
+    </select>
+
+    <label>วันที่ต้องการ *</label>
+    <input type="date" id="date" />
+
+    <label>เวลา *</label>
+    <input type="time" id="time" min="09:00" max="18:00" />
+
+    <div id="error-msg"></div>
+
+    <button id="submit-btn" onclick="submitForm()">ส่งคำขอ</button>
+  </div>
+
+  <script>
+    const GAS_URL = 'https://script.google.com/macros/s/AKfycbxYF1wRxUimnMoL596hkeYMJnBmNewYMaho8eA0pSM_rEwwrYJivbQ_1z0e63uS24A7/exec'; // ← ใส่ URL จาก GAS Deploy
+    const LIFF_ID = '1624994982-mRnWxo81'; // ← LIFF ID ของคุณ
+
+    let userProfile = null;
+
+    // ── Init LIFF ──────────────────────────────────────────
+    liff.init({ liffId: LIFF_ID })
+      .then(async () => {
+        if (!liff.isLoggedIn()) {
+          liff.login(); // redirect ถ้ายังไม่ login
+          return;
+        }
+        userProfile = await liff.getProfile();
+
+        // ตั้ง min date = วันนี้
+        document.getElementById('date').min = new Date().toISOString().split('T')[0];
+
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('form-container').style.display = 'block';
+      })
+      .catch(err => {
+        document.getElementById('loading').textContent = '❌ โหลดไม่ได้ กรุณาเปิดใหม่อีกครั้ง';
+        console.error('LIFF init error:', err);
+      });
+
+    // ── Validate ───────────────────────────────────────────
+    function validate(data) {
+      if (!data.name.trim())    return 'กรุณากรอกชื่อ-นามสกุล';
+      if (!/^0\d{8,9}$/.test(data.phone)) return 'เบอร์โทรไม่ถูกต้อง (ตัวอย่าง: 0812345678)';
+      if (!data.service)        return 'กรุณาเลือกบริการ';
+      if (!data.date)           return 'กรุณาเลือกวันที่';
+      if (!data.time)           return 'กรุณาเลือกเวลา';
+      return null; // ผ่านทั้งหมด
+    }
+
+    // ── Submit ─────────────────────────────────────────────
+    async function submitForm() {
+      const errorEl = document.getElementById('error-msg');
+      const btn     = document.getElementById('submit-btn');
+      errorEl.textContent = '';
+
+      // ป้องกัน submit ก่อน LIFF พร้อม
+      if (!userProfile) {
+        errorEl.textContent = '❌ ระบบยังไม่พร้อม กรุณารอสักครู่';
+        return;
+      }
+
+      const data = {
+        userId:  userProfile.userId,
+        lineDisplayName: userProfile.displayName, // เก็บไว้ใน sheet
+        name:    document.getElementById('name').value.trim(),
+        phone:   document.getElementById('phone').value.trim(),
+        service: document.getElementById('service').value,
+        date:    document.getElementById('date').value,
+        time:    document.getElementById('time').value,
+      };
+
+      // Validate
+      const err = validate(data);
+      if (err) {
+        errorEl.textContent = `⚠️ ${err}`;
+        return;
+      }
+
+      // Loading state
+      btn.disabled = true;
+      btn.textContent = '⏳ กำลังส่ง...';
+
+      try {
+        const res = await fetch(GAS_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain' }, // ✅ ต้อง text/plain สำหรับ GAS
+          body: JSON.stringify(data)
+        });
+
+        const result = await res.json();
+
+        if (result.status === 'ok') {
+          alert('✅ ส่งคำขอแล้ว! รอการยืนยันจากเจ้าหน้าที่นะคะ 😊');
+          liff.closeWindow();
+        } else {
+          throw new Error(result.message || 'ไม่ทราบสาเหตุ');
+        }
+
+      } catch (err) {
+        errorEl.textContent = `❌ ส่งไม่สำเร็จ: ${err.message}`;
+        btn.disabled = false;
+        btn.textContent = 'ส่งคำขอ';
+      }
+    }
+  </script>
+</body>
+</html>
